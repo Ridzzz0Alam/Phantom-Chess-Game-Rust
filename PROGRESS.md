@@ -5,7 +5,7 @@
 > right now* and *what to do next*. Update the "Current state" and "Next steps" sections at the end
 > of every session.
 
-_Last updated: 2026-11-20 (end of session 1)_
+_Last updated: 2026-11-28 (end of session 2)_
 
 ## Current state
 
@@ -18,14 +18,14 @@ _Last updated: 2026-11-20 (end of session 1)_
 | 5. Terminal UI (Ratatui) | ✅ done |
 | 6. A1 polish & hand-in | ✅ done (README, docs, review) |
 | 7. macro_rules! (`sq!`, `perft_tests!`, `pst!`) | ✅ done |
-| 8. AI opponent (Arc, while let) | ⬜ **next** |
-| 9. Slint GUI | ⬜ |
+| 8. AI opponent (Arc, while let) | ✅ done (optional TUI `a` key still open, [Light]) |
+| 9. Slint GUI | ⬜ **next** |
 | 10. A2 hand-in | ⬜ |
 
-Everything above is committed and pushed to `origin/main`.
-**Assignment 1 is complete**; Assignment 2 has started (macros done).
-154 tests pass (+5 slow perft tests with `--release -- --ignored`); clippy, fmt and `cargo doc`
-(warnings as errors) are clean.
+Phases 1–7 are committed and pushed to `origin/main`; **Phase 8 is done but not yet committed**.
+**Assignment 1 is complete**; Assignment 2 is underway (macros + AI done).
+176 tests pass (+5 slow perft tests with `--release -- --ignored`); clippy, fmt and `cargo doc`
+(warnings as errors) are clean. `cargo run -p chess-gui` currently prints an AI-worker demo.
 
 ### How to run
 - `cargo run -p chess-tui` (or `cargo run -p chess-tui -- "<FEN>"`). Press `?` in the app for keys.
@@ -33,21 +33,19 @@ Everything above is committed and pushed to `origin/main`.
   `f` flip, `g` glyphs/letters, `n` new, `s` save, `o` load, `r` resign, `d` draw, `?` help, `q` quit.
 
 ## Next steps
-1. **Owner:** play-test the TUI in a real terminal (full game to mate; illegal-move message;
-   save → quit → load). Optionally add a real screenshot to the README (currently a text capture).
-2. **Phase 8: AI opponent** (PLAN.md §5, Phase 8):
-   - `chess-core/src/ai.rs`: material + piece-square evaluation (tables written with `pst!`),
-     negamax + alpha-beta, iterative deepening, MVV-LVA move ordering, `stop: &AtomicBool` checked
-     periodically. Tests: finds mate-in-1, doesn't hang the queen, returns quickly after stop.
-   - `chess-gui/src/ai_worker.rs`: worker thread, `Arc<AtomicBool>` stop flag + `Arc<Mutex<SearchInfo>>`,
-     `while let Ok(req) = rx.recv()` loop, replies on a second channel. Never hold the Mutex during search.
-   - Optional: `a` key in the TUI to play vs the computer.
-3. Phase 9: Slint GUI. Phase 10: A2 README/tests/review.
+1. **Owner:** play-test the TUI in a real terminal; commit Phase 8 when happy.
+2. **Phase 9: Slint GUI** (PLAN.md §5, Phase 9): `cargo add slint` in chess-gui, `board.slint` (8×8 grid,
+   side panel), `bridge.rs` (AnyGame → `VecModel`, clicks, promotion dialog). AI: `AiWorker::spawn_with_notify`
+   whose closure calls `slint::invoke_from_event_loop` to poll `try_reply()`; ignore replies with a stale id.
+3. [Light] optional: `a` key in the TUI to play vs the computer (spec written in PLAN.md Phase 8).
+4. Phase 10: A2 README (techniques table: Arc, while let rows), screenshots, final deadlock review.
 
 ## Session log
 - **2026-11-20**: Phases 1–7 in one session. Engine, FEN, move generation (perft-verified),
   phantom-type `Game<S>` + `AnyGame`, Ratatui TUI with save/load/undo, README with techniques table,
   three `macro_rules!` macros. Repo pushed to GitHub; PROGRESS.md handoff file created.
+- **2026-11-28**: Phase 8. `chess-core/src/ai.rs` + `ai/eval.rs` (alpha-beta, iterative deepening, MVV-LVA,
+  quiescence, `pst!` tables) and `chess-gui/src/ai_worker.rs` (thread, two channels, Arc stop flag, Arc<Mutex> progress).
 
 ## Decisions worth remembering
 - `Position::make_move` is **checked** (returns `Result<(), MoveError>`); the unchecked `apply` is `pub(crate)`.
@@ -59,6 +57,8 @@ Everything above is committed and pushed to `origin/main`.
   counts survive undo. Load key is `o` because `l` is cursor-right (hjkl).
 - `sq!(z9)` is a compile error (E0080, const-eval panic); `perft_tests!` lines accept attributes such as
   `#[ignore = "..."]`; `pst!` rows are written rank 8 first.
+- AI stop flag is a fresh `Arc<AtomicBool>` per request (no reset race); replies carry a `RequestId`.
+  The progress Mutex is locked only to copy a finished iteration, never during search.
 - Git: commits authored only by the owner; no AI co-author lines (see AGENTS.md → Git & GitHub).
 
 ## Open questions for the owner

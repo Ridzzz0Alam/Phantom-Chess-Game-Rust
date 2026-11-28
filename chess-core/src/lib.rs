@@ -14,6 +14,8 @@ pub mod fen;
 pub mod game;
 #[macro_use]
 pub mod macros;
+// After `macros`, so `pst!` is in scope for the evaluation tables.
+pub mod ai;
 pub mod movegen;
 pub mod mv;
 pub mod outcome;

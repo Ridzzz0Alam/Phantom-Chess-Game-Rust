@@ -282,10 +282,20 @@ This is slower than bitboards but plenty fast for perft depth 4 and a depth-4 AI
 - [x] [Light] `pst!` macro to declare 8×8 piece-square tables readably (rank 8 at top) for the AI.
 
 ### Phase 8 — AI opponent (Arc, while let)
-- [ ] [Claude] `ai.rs`: material + piece-square evaluation, negamax with alpha-beta, iterative deepening, MVV-LVA move ordering. Depth 3–5 is plenty.
-- [ ] [Claude] Search takes `stop: &AtomicBool` and checks it periodically.
-- [ ] [Claude] `chess-gui/src/ai_worker.rs`: worker thread holding `Arc<AtomicBool>` (stop) and `Arc<Mutex<SearchInfo>>` (depth, best move so far, nodes) shared with the UI; loop `while let Ok(req) = rx.recv() { ... }`; replies over a second channel.
+- [x] [Claude] `ai.rs`: material + piece-square evaluation, negamax with alpha-beta, iterative deepening, MVV-LVA move ordering. Depth 3–5 is plenty.
+- [x] [Claude] Search takes `stop: &AtomicBool` and checks it periodically.
+- [x] [Claude] `chess-gui/src/ai_worker.rs`: worker thread holding `Arc<AtomicBool>` (stop) and `Arc<Mutex<SearchInfo>>` (depth, best move so far, nodes) shared with the UI; loop `while let Ok(req) = rx.recv() { ... }`; replies over a second channel.
 - [ ] [Light] Optional: plug the AI into the TUI too (`a` toggles "play vs computer").
+  - Spec: in `chess-tui/src/app.rs` add `vs_computer: Option<Color>` (the side the AI plays). Key `a` (add it to the
+    Keymap table in `input.rs`) toggles it: `None` → `Some(side not to move)` → `None`; status bar says which.
+  - After every successful human move (and on toggle, if it is the AI's turn), if the game is not over and
+    `side_to_move() == vs_computer`, call `chess_core::ai::search(game.position(), 4, &AtomicBool::new(false))`
+    **synchronously** (depth 4 takes well under a second in release; no thread needed in the TUI) and play
+    `info.best_move` through the normal `AnyGame::play` path so undo/history still work. `u` should undo the AI's
+    move *and* the human's move when playing vs computer.
+  - Tests in `app.rs`: toggling `a` sets/clears `vs_computer`; with the AI as Black, after `e2e4` it is White's
+    turn again and history has 2 moves; with the AI to move in `6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1` it plays `a1a8`
+    and the game is over. Do not change anything in `chess-core`.
 
 ### Phase 9 — Slint GUI
 - [ ] [Claude] `board.slint`: 8×8 grid of squares (component with `piece`, `highlighted`, `selected` properties), side panel with move list, status, buttons (New, Undo, Flip, Save, Load, Play vs AI toggle, difficulty slider).
@@ -336,3 +346,5 @@ This is slower than bitboards but plenty fast for perft depth 4 and a depth-4 AI
 2026-11-20 | claude-opus-5-5 | 6 note | README links use line numbers (`#L86` etc.): if code above a linked item moves, re-check the links (script: grep the README for `#L` and print each target line).
 2026-11-20 | claude-opus-5-5 | 7.1–7.3 | macros.rs: `sq!(e4)` (const item + `Square::from_algebraic` const fn; bad name = compile error E0080, verified), `perft_tests!` (attrs like #[ignore] pass through; tests/perft.rs now 23 generated tests, same counts as before), `pst!` (rows rank 8 first → `Pst = [i16; 64]` via const fn `pst_from_rows`). `TryFrom<&str> for Square` now delegates to `from_algebraic` (one parser). TUI START_CURSOR uses `sq!(e2)`. README techniques table gained a macro_rules! row; added scripts/check-readme-links.sh.
 2026-11-20 | claude-opus-5-5 | 7 note | For Phase 8 (ai.rs): declare tables with `pst!` as `const PAWN: Pst = pst![...]` from White's view; for Black look up the mirrored square `Square::new(sq.file(), 7 - sq.rank())`. Use `Position::legal_moves()` + `Position::make_move` on clones (or the crate-private `apply` from inside chess-core for speed).
+2026-11-28 | claude-opus-5-5 | 8.1–8.3 | chess-core/src/ai.rs (negamax + fail-hard alpha-beta, iterative deepening with previous best first, MVV-LVA ordering, captures/promotions quiescence, mate scores `MATE - ply`, 50-move/insufficient material = 0) + ai/eval.rs (material + six `pst!` tables, mirrored for Black). `search(pos, depth, &AtomicBool)` and `search_with(..., FnMut(&SearchInfo))` callback between iterations. chess-gui/src/ai_worker.rs: `AiWorker::{spawn, spawn_with_notify, start, stop, try_reply, progress}`, `while let Ok(req) = rx.recv()` loop, replies on 2nd channel, `Arc<Mutex<SearchInfo>>` locked only to copy a finished iteration. 17 core AI tests + 7 worker tests. Depth 6 from startpos ≈ 850k nodes < 2 s release.
+2026-11-28 | claude-opus-5-5 | 8 note | Change vs plan: the stop flag is a fresh `Arc<AtomicBool>` **per request** (stored in `AiWorker::current_stop`), not one shared flag, so `start()` cancels the old search without a reset race. Replies carry a `RequestId`; the GUI must ignore replies whose id isn't the latest. No repetition detection inside the search (no history passed in). chess-gui `main.rs` is a console demo of the worker until Phase 9. For Phase 9 bridge: `AiWorker::spawn_with_notify(move || { let _ = slint::invoke_from_event_loop(...poll try_reply...); })`.
