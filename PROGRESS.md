@@ -22,8 +22,8 @@ _Last updated: 2026-11-28 (end of session 2)_
 | 9. Slint GUI | ✅ done ([Light] game-over overlay left) |
 | 10. A2 hand-in | ✅ done (README, screenshots, final review) |
 
-Phases 1–8 are committed and pushed to `origin/main`; **Phases 9 and 10 are done but not committed**
-(the owner asked to hold off on committing). **Both assignments are feature-complete.**
+All phases (1–10) are committed and pushed to `origin/main` (latest: `080c5f1`).
+**Both assignments are feature-complete.**
 198 tests pass (+5 slow perft tests with `--release -- --ignored`); clippy, fmt and `cargo doc`
 (warnings as errors) are clean. `cargo run -p chess-gui` opens the Slint window (first build of Slint takes ~6 min).
 
@@ -34,7 +34,7 @@ Phases 1–8 are committed and pushed to `origin/main`; **Phases 9 and 10 are do
 
 ## Next steps
 1. **Owner:** play a full game in the GUI (`cargo run --release -p chess-gui`) and the TUI, read the new README
-   sections ("Graphical UI", "Computer opponent"), then commit + push Phases 9–10 (includes `docs/screenshots/`).
+   sections ("Graphical UI", "Computer opponent") before the hand-in.
 2. Optional [Light] extras (specs in PLAN.md): GUI game-over overlay (Phase 9), TUI `a` key vs computer (Phase 8),
    SVG piece graphics. If any of these lands, re-run `sh scripts/check-readme-links.sh`.
 3. Defence prep: PLAN.md §7 demo script; the README thread diagram explains the AI worker.
