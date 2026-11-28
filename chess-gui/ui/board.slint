@@ -1,0 +1,241 @@
+// phantom-chess GUI. All game logic lives in Rust (controller.rs); this file
+// only draws the state it is given and forwards clicks as callbacks.
+
+import { Button, CheckBox, Slider, LineEdit, ListView, HorizontalBox, VerticalBox, GroupBox, Palette } from "std-widgets.slint";
+
+// One board cell, already in display order (row 0 = top).
+export struct SquareData {
+    index: int,          // chess_core::Square index (0 = a1), sent back on click
+    row: int,
+    col: int,
+    glyph: string,       // solid piece glyph, "" if empty
+    outline: string,     // outline glyph drawn over white pieces, "" otherwise
+    white-piece: bool,
+    light: bool,
+    selected: bool,
+    target: bool,
+    last-move: bool,
+    check: bool,
+    file-label: string,
+    rank-label: string,
+}
+
+component Cell inherits Rectangle {
+    in property <SquareData> data;
+    in property <length> size;
+    callback clicked(int);
+
+    x: data.col * size;
+    y: data.row * size;
+    width: size;
+    height: size;
+    background: data.check ? #e05050
+        : data.selected ? #7fb3d5
+        : data.last-move ? (data.light ? #f6eb72 : #dcc34b)
+        : data.light ? #f0d9b5 : #b58863;
+
+    // Faint labels in the corners, like a real board.
+    Text {
+        x: 3px;
+        y: 1px;
+        text: data.rank-label;
+        font-size: size * 0.16;
+        color: data.light ? #b58863 : #f0d9b5;
+    }
+    Text {
+        x: parent.width - self.width - 3px;
+        y: parent.height - self.height - 1px;
+        text: data.file-label;
+        font-size: size * 0.16;
+        color: data.light ? #b58863 : #f0d9b5;
+    }
+
+    // Legal destination: dot on an empty square, ring around a capture.
+    if data.target && data.glyph == "": Rectangle {
+        width: size * 0.3;
+        height: size * 0.3;
+        border-radius: self.width / 2;
+        background: #00000040;
+    }
+    if data.target && data.glyph != "": Rectangle {
+        width: size * 0.92;
+        height: size * 0.92;
+        border-radius: self.width / 2;
+        border-width: size * 0.07;
+        border-color: #00000040;
+    }
+
+    // Pieces: a solid glyph (white or black fill), plus an outline glyph on
+    // top of white pieces so they stay visible on light squares.
+    Text {
+        text: data.glyph;
+        font-family: "Segoe UI Symbol";
+        font-size: size * 0.78;
+        color: data.white-piece ? #ffffff : #1a1a1a;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        text: data.outline;
+        font-family: "Segoe UI Symbol";
+        font-size: size * 0.78;
+        color: #1a1a1a;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(data.index); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "phantom-chess";
+    preferred-width: 980px;
+    preferred-height: 620px;
+    min-width: 640px;
+    min-height: 480px;
+
+    in property <[SquareData]> squares;
+    in property <[string]> moves;
+    in property <string> status;
+    in property <string> ai-info;
+    in property <bool> promoting;
+    in property <bool> thinking;
+    in-out property <bool> vs-ai;
+    in-out property <float> depth: 4;
+    in-out property <string> save-name: "game";
+
+    callback square-clicked(int);
+    callback promote(string);      // "q", "r", "b", "n", or "" to cancel
+    callback new-game();
+    callback undo();
+    callback flip();
+    callback save();
+    callback load();
+    callback vs-ai-toggled(bool);
+    callback depth-changed(int);
+    callback ai-finished();        // invoked from the AI thread via the event loop
+
+    HorizontalBox {
+        board-area := Rectangle {
+            property <length> sq: min(self.width, self.height) / 8;
+            horizontal-stretch: 1;
+
+            Rectangle {
+                width: board-area.sq * 8;
+                height: board-area.sq * 8;
+                border-width: 1px;
+                border-color: #444;
+                for s in root.squares: Cell {
+                    data: s;
+                    size: board-area.sq;
+                    clicked(i) => { root.square-clicked(i); }
+                }
+            }
+        }
+
+        VerticalBox {
+            width: 340px;
+            alignment: start;
+
+            Text {
+                text: root.status;
+                wrap: word-wrap;
+                font-size: 15px;
+                font-weight: 600;
+            }
+            Text {
+                text: root.ai-info;
+                visible: root.ai-info != "";
+                color: #808080;
+            }
+
+            GroupBox {
+                title: "Game";
+                VerticalBox {
+                    HorizontalBox {
+                        padding: 0;
+                        Button { text: "New"; clicked => { root.new-game(); } }
+                        Button { text: "Undo"; clicked => { root.undo(); } }
+                        Button { text: "Flip"; clicked => { root.flip(); } }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        LineEdit {
+                            text <=> root.save-name;
+                            placeholder-text: "save name";
+                        }
+                        Button { text: "Save"; clicked => { root.save(); } }
+                        Button { text: "Load"; clicked => { root.load(); } }
+                    }
+                }
+            }
+
+            GroupBox {
+                title: "Computer";
+                VerticalBox {
+                    CheckBox {
+                        text: "Play vs computer";
+                        checked <=> root.vs-ai;
+                        toggled => { root.vs-ai-toggled(self.checked); }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        Text {
+                            text: "Depth " + Math.round(root.depth);
+                            vertical-alignment: center;
+                        }
+                        Slider {
+                            minimum: 1;
+                            maximum: 6;
+                            step: 1;
+                            value <=> root.depth;
+                            changed(v) => { root.depth-changed(Math.round(v)); }
+                        }
+                    }
+                }
+            }
+
+            GroupBox {
+                title: "Moves";
+                ListView {
+                    min-height: 160px;
+                    for line in root.moves: Text {
+                        text: line;
+                        font-family: "Consolas";
+                    }
+                }
+            }
+        }
+    }
+
+    // Promotion chooser, drawn over everything while a pawn waits.
+    if root.promoting: Rectangle {
+        background: #00000080;
+        TouchArea { }  // swallow clicks on the board behind
+        Rectangle {
+            width: 320px;
+            height: 150px;
+            background: Palette.background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 8px;
+            VerticalBox {
+                Text {
+                    text: "Promote to:";
+                    color: Palette.foreground;
+                    font-size: 16px;
+                    horizontal-alignment: center;
+                }
+                HorizontalBox {
+                    Button { text: "Queen"; clicked => { root.promote("q"); } }
+                    Button { text: "Rook"; clicked => { root.promote("r"); } }
+                    Button { text: "Bishop"; clicked => { root.promote("b"); } }
+                    Button { text: "Knight"; clicked => { root.promote("n"); } }
+                }
+                Button { text: "Cancel"; clicked => { root.promote(""); } }
+            }
+        }
+    }
+}

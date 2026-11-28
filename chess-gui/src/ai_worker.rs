@@ -13,7 +13,7 @@ use chess_core::Position;
 use chess_core::ai::{self, SearchInfo};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, TryLockError};
 use std::thread::{self, JoinHandle};
 
 /// Identifies one search request, so late replies to old requests can be ignored.
@@ -47,11 +47,6 @@ pub struct AiWorker {
 }
 
 impl AiWorker {
-    /// Starts the worker thread with no wake-up callback (poll with `try_reply`).
-    pub fn spawn() -> AiWorker {
-        AiWorker::spawn_with_notify(|| {})
-    }
-
     /// Starts the worker thread. `notify` runs on the worker thread right after
     /// each reply is sent; the GUI uses it to wake its event loop.
     pub fn spawn_with_notify<F>(notify: F) -> AiWorker
@@ -117,9 +112,15 @@ impl AiWorker {
         self.replies.try_recv().ok()
     }
 
-    /// Snapshot of the current search's progress (copied out under a short lock).
-    pub fn progress(&self) -> SearchInfo {
-        *self.progress.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Snapshot of the current search's progress, or `None` if the worker is
+    /// writing it at this very instant. Uses `try_lock`, so the GUI thread
+    /// never waits on the worker; callers simply try again on their next tick.
+    pub fn progress(&self) -> Option<SearchInfo> {
+        match self.progress.try_lock() {
+            Ok(info) => Some(*info),
+            Err(TryLockError::Poisoned(poisoned)) => Some(*poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 }
 
@@ -144,6 +145,11 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    /// A worker without a wake-up callback (tests poll with `try_reply`).
+    fn spawn() -> AiWorker {
+        AiWorker::spawn_with_notify(|| {})
+    }
+
     /// Polls until a reply arrives (tests only; the GUI never waits like this).
     fn wait_reply(worker: &AiWorker) -> SearchReply {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -162,7 +168,7 @@ mod tests {
 
     #[test]
     fn worker_finds_mate_in_one() {
-        let mut worker = AiWorker::spawn();
+        let mut worker = spawn();
         let id = worker.start(mate_in_one(), 3);
         let reply = wait_reply(&worker);
         assert_eq!(reply.id, id);
@@ -171,7 +177,7 @@ mod tests {
 
     #[test]
     fn try_reply_does_not_block_while_searching() {
-        let mut worker = AiWorker::spawn();
+        let mut worker = spawn();
         worker.start(Position::startpos(), ai::MAX_DEPTH);
         let asked = Instant::now();
         assert_eq!(worker.try_reply(), None);
@@ -180,7 +186,7 @@ mod tests {
 
     #[test]
     fn stop_ends_a_deep_search_with_a_legal_move() {
-        let mut worker = AiWorker::spawn();
+        let mut worker = spawn();
         let id = worker.start(Position::startpos(), ai::MAX_DEPTH);
         thread::sleep(Duration::from_millis(100));
         worker.stop();
@@ -192,7 +198,7 @@ mod tests {
 
     #[test]
     fn new_request_supersedes_the_old_one() {
-        let mut worker = AiWorker::spawn();
+        let mut worker = spawn();
         let old = worker.start(Position::startpos(), ai::MAX_DEPTH);
         let new = worker.start(mate_in_one(), 3);
         assert_ne!(old, new);
@@ -204,14 +210,17 @@ mod tests {
 
     #[test]
     fn progress_is_published_during_search() {
-        let mut worker = AiWorker::spawn();
+        let mut worker = spawn();
         worker.start(Position::startpos(), ai::MAX_DEPTH);
         let deadline = Instant::now() + Duration::from_secs(10);
-        while worker.progress().depth == 0 {
+        let published = |w: &AiWorker| {
+            w.progress()
+                .is_some_and(|p| p.depth > 0 && p.best_move.is_some())
+        };
+        while !published(&worker) {
             assert!(Instant::now() < deadline, "no progress published");
             thread::sleep(Duration::from_millis(5));
         }
-        assert!(worker.progress().best_move.is_some());
     }
 
     #[test]
@@ -227,7 +236,7 @@ mod tests {
 
     #[test]
     fn dropping_the_worker_mid_search_joins_promptly() {
-        let mut worker = AiWorker::spawn();
+        let mut worker = spawn();
         worker.start(Position::startpos(), ai::MAX_DEPTH);
         thread::sleep(Duration::from_millis(50));
         let asked = Instant::now();

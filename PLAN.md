@@ -298,17 +298,24 @@ This is slower than bitboards but plenty fast for perft depth 4 and a depth-4 AI
     and the game is over. Do not change anything in `chess-core`.
 
 ### Phase 9 — Slint GUI
-- [ ] [Claude] `board.slint`: 8×8 grid of squares (component with `piece`, `highlighted`, `selected` properties), side panel with move list, status, buttons (New, Undo, Flip, Save, Load, Play vs AI toggle, difficulty slider).
-- [ ] [Claude] `bridge.rs`: map `AnyGame` → Slint `VecModel` of squares; click handlers (select/move), promotion dialog; AI results posted back via `slint::invoke_from_event_loop`.
-- [ ] [Light] Piece graphics: use Unicode glyphs in a large font first; optionally swap to free SVG pieces (e.g. the CC-licensed "cburnett" set — check the license and credit it in README).
-- [ ] [Light] Polish: last-move highlight, check highlight on king, game-over overlay.
+- [x] [Claude] `board.slint`: 8×8 grid of squares (component with `piece`, `highlighted`, `selected` properties), side panel with move list, status, buttons (New, Undo, Flip, Save, Load, Play vs AI toggle, difficulty slider).
+- [x] [Claude] `bridge.rs`: map `AnyGame` → Slint `VecModel` of squares; click handlers (select/move), promotion dialog; AI results posted back via `slint::invoke_from_event_loop`.
+- [ ] [Light] Piece graphics: ~~use Unicode glyphs in a large font first~~ (done in Phase 9: solid glyph + outline overlay, Segoe UI Symbol); optionally swap to free SVG pieces (e.g. the CC-licensed "cburnett" set — check the license and credit it in README).
+- [ ] [Light] Polish: ~~last-move highlight, check highlight on king~~ (done in Phase 9), game-over overlay.
+  - Spec: in `chess-gui/ui/board.slint` add `in property <string> game-over-text;` and, after the promotion overlay,
+    `if root.game-over-text != "": Rectangle { ... }` showing the text and a "New game" button calling `root.new-game()`
+    (copy the promotion overlay's styling: `Palette.background`, dimmed board). In `chess-gui/src/bridge.rs::refresh`
+    set it from `st.ctl.game_over_text()`; add to `controller.rs`:
+    `pub fn game_over_text(&self) -> String` (= the `GameResult` Display text, or `""` while the game runs).
+    Test in `controller_tests.rs`: empty at start, non-empty after Fool's mate (reuse `fools_mate_ends_game_and_highlights_king`'s moves).
+    Do not change chess-core.
 
 **Fallback:** if Slint gives trouble, use **Dioxus desktop**. Only `chess-gui` changes; `chess-core` stays the same.
 
 ### Phase 10 — A2 hand-in
-- [ ] [Light] Update README techniques table (now 7 techniques), GUI screenshots.
-- [ ] [Light] Tests for macros (`sq!` values), AI sanity tests (finds mate-in-1, doesn't hang the queen in a simple position), stop-flag test (search returns quickly after stop).
-- [ ] [Claude] Final review: no deadlocks (never hold the `Mutex` across a search iteration), UI never blocks on the AI.
+- [x] [Light] Update README techniques table (now 7 techniques), GUI screenshots.
+- [x] [Light] Tests for macros (`sq!` values), AI sanity tests (finds mate-in-1, doesn't hang the queen in a simple position), stop-flag test (search returns quickly after stop).
+- [x] [Claude] Final review: no deadlocks (never hold the `Mutex` across a search iteration), UI never blocks on the AI.
 
 ---
 
@@ -348,3 +355,6 @@ This is slower than bitboards but plenty fast for perft depth 4 and a depth-4 AI
 2026-11-20 | claude-opus-5-5 | 7 note | For Phase 8 (ai.rs): declare tables with `pst!` as `const PAWN: Pst = pst![...]` from White's view; for Black look up the mirrored square `Square::new(sq.file(), 7 - sq.rank())`. Use `Position::legal_moves()` + `Position::make_move` on clones (or the crate-private `apply` from inside chess-core for speed).
 2026-11-28 | claude-opus-5-5 | 8.1–8.3 | chess-core/src/ai.rs (negamax + fail-hard alpha-beta, iterative deepening with previous best first, MVV-LVA ordering, captures/promotions quiescence, mate scores `MATE - ply`, 50-move/insufficient material = 0) + ai/eval.rs (material + six `pst!` tables, mirrored for Black). `search(pos, depth, &AtomicBool)` and `search_with(..., FnMut(&SearchInfo))` callback between iterations. chess-gui/src/ai_worker.rs: `AiWorker::{spawn, spawn_with_notify, start, stop, try_reply, progress}`, `while let Ok(req) = rx.recv()` loop, replies on 2nd channel, `Arc<Mutex<SearchInfo>>` locked only to copy a finished iteration. 17 core AI tests + 7 worker tests. Depth 6 from startpos ≈ 850k nodes < 2 s release.
 2026-11-28 | claude-opus-5-5 | 8 note | Change vs plan: the stop flag is a fresh `Arc<AtomicBool>` **per request** (stored in `AiWorker::current_stop`), not one shared flag, so `start()` cancels the old search without a reset race. Replies carry a `RequestId`; the GUI must ignore replies whose id isn't the latest. No repetition detection inside the search (no history passed in). chess-gui `main.rs` is a console demo of the worker until Phase 9. For Phase 9 bridge: `AiWorker::spawn_with_notify(move || { let _ = slint::invoke_from_event_loop(...poll try_reply...); })`.
+2026-11-28 | claude-opus-5-5 | 9.1–9.2 | Slint 1.19.1. chess-gui: `ui/board.slint` (Cell component, board scales with window, side panel: status, AI info, New/Undo/Flip, save name + Save/Load, Play-vs-computer checkbox, depth slider 1–6, move list; promotion overlay), `controller.rs` (Slint-free state: Option<AnyGame> + take(), undo stack, selection, promotion, computer side/depth/thinking, squares() view model, move_list()), `bridge.rs` (VecModels, callbacks via `action`/`with_name` HOFs, AI via `spawn_with_notify` → `upgrade_in_event_loop` → `ai-finished`, 150 ms Timer reads progress Mutex), `save.rs` (same saves/<name>.fen format as the TUI). 22 controller + 3 save tests. Verified by hand in the real window: click-to-move with target dots, AI reply, last-move/check highlight, load, promotion dialog.
+2026-11-28 | claude-opus-5-5 | 9 note | Computer plays the side at the TOP of the board when enabled (Black normally, White if flipped); undo vs computer takes back two plies. Human clicks are ignored while the computer thinks; Undo/New/Load/toggle cancel the search (stale replies dropped by RequestId). Release builds use `windows_subsystem = "windows"` (no console). Piece glyphs need a font with chess symbols (Segoe UI Symbol on Windows).
+2026-11-28 | claude-opus-5-5 | 10.1–10.3 | Final review fixes: `AiWorker::progress()` now uses `try_lock` and returns `Option<SearchInfo>` (GUI thread can never wait on the worker); the two remaining `borrow_mut()` calls in bridge.rs are `try_borrow_mut` (no re-entrancy panic); the "Computer played …" line is tied to the position's FEN so selecting a piece no longer clears it. Checked: Mutex never held during search, sends never block, stale replies dropped by id, Drop joins after setting stop; no unwrap/expect/panic in non-test core code (only doc examples and compile-time macros). README: GUI + Computer opponent sections with thread diagram, techniques table +Arc and +while let rows (7 techniques), architecture/testing/roadmap updated, screenshots in docs/screenshots/. Tests for sq!, AI sanity and stop flag already existed from Phases 7–8. 198 tests + 5 release perft green; clippy, fmt, doc clean.

@@ -19,13 +19,13 @@ _Last updated: 2026-11-28 (end of session 2)_
 | 6. A1 polish & hand-in | ✅ done (README, docs, review) |
 | 7. macro_rules! (`sq!`, `perft_tests!`, `pst!`) | ✅ done |
 | 8. AI opponent (Arc, while let) | ✅ done (optional TUI `a` key still open, [Light]) |
-| 9. Slint GUI | ⬜ **next** |
-| 10. A2 hand-in | ⬜ |
+| 9. Slint GUI | ✅ done ([Light] game-over overlay left) |
+| 10. A2 hand-in | ✅ done (README, screenshots, final review) |
 
-Phases 1–7 are committed and pushed to `origin/main`; **Phase 8 is done but not yet committed**.
-**Assignment 1 is complete**; Assignment 2 is underway (macros + AI done).
-176 tests pass (+5 slow perft tests with `--release -- --ignored`); clippy, fmt and `cargo doc`
-(warnings as errors) are clean. `cargo run -p chess-gui` currently prints an AI-worker demo.
+Phases 1–8 are committed and pushed to `origin/main`; **Phases 9 and 10 are done but not committed**
+(the owner asked to hold off on committing). **Both assignments are feature-complete.**
+198 tests pass (+5 slow perft tests with `--release -- --ignored`); clippy, fmt and `cargo doc`
+(warnings as errors) are clean. `cargo run -p chess-gui` opens the Slint window (first build of Slint takes ~6 min).
 
 ### How to run
 - `cargo run -p chess-tui` (or `cargo run -p chess-tui -- "<FEN>"`). Press `?` in the app for keys.
@@ -33,12 +33,11 @@ Phases 1–7 are committed and pushed to `origin/main`; **Phase 8 is done but no
   `f` flip, `g` glyphs/letters, `n` new, `s` save, `o` load, `r` resign, `d` draw, `?` help, `q` quit.
 
 ## Next steps
-1. **Owner:** play-test the TUI in a real terminal; commit Phase 8 when happy.
-2. **Phase 9: Slint GUI** (PLAN.md §5, Phase 9): `cargo add slint` in chess-gui, `board.slint` (8×8 grid,
-   side panel), `bridge.rs` (AnyGame → `VecModel`, clicks, promotion dialog). AI: `AiWorker::spawn_with_notify`
-   whose closure calls `slint::invoke_from_event_loop` to poll `try_reply()`; ignore replies with a stale id.
-3. [Light] optional: `a` key in the TUI to play vs the computer (spec written in PLAN.md Phase 8).
-4. Phase 10: A2 README (techniques table: Arc, while let rows), screenshots, final deadlock review.
+1. **Owner:** play a full game in the GUI (`cargo run --release -p chess-gui`) and the TUI, read the new README
+   sections ("Graphical UI", "Computer opponent"), then commit + push Phases 9–10 (includes `docs/screenshots/`).
+2. Optional [Light] extras (specs in PLAN.md): GUI game-over overlay (Phase 9), TUI `a` key vs computer (Phase 8),
+   SVG piece graphics. If any of these lands, re-run `sh scripts/check-readme-links.sh`.
+3. Defence prep: PLAN.md §7 demo script; the README thread diagram explains the AI worker.
 
 ## Session log
 - **2026-11-20**: Phases 1–7 in one session. Engine, FEN, move generation (perft-verified),
@@ -46,6 +45,8 @@ Phases 1–7 are committed and pushed to `origin/main`; **Phase 8 is done but no
   three `macro_rules!` macros. Repo pushed to GitHub; PROGRESS.md handoff file created.
 - **2026-11-28**: Phase 8. `chess-core/src/ai.rs` + `ai/eval.rs` (alpha-beta, iterative deepening, MVV-LVA,
   quiescence, `pst!` tables) and `chess-gui/src/ai_worker.rs` (thread, two channels, Arc stop flag, Arc<Mutex> progress).
+  Then Phase 9: Slint GUI (`ui/board.slint`, `controller.rs`, `bridge.rs`, `save.rs`), checked in the real window.
+  Then Phase 10: final review (try_lock progress, try_borrow_mut), README for A2, GUI screenshots.
 
 ## Decisions worth remembering
 - `Position::make_move` is **checked** (returns `Result<(), MoveError>`); the unchecked `apply` is `pub(crate)`.
@@ -59,6 +60,9 @@ Phases 1–7 are committed and pushed to `origin/main`; **Phase 8 is done but no
   `#[ignore = "..."]`; `pst!` rows are written rank 8 first.
 - AI stop flag is a fresh `Arc<AtomicBool>` per request (no reset race); replies carry a `RequestId`.
   The progress Mutex is locked only to copy a finished iteration, never during search.
+- `AiWorker::progress()` returns `Option` (try_lock): `None` just means "try again next tick".
+- GUI: `controller.rs` is Slint-free (unit-tested); `bridge.rs` only maps it to Slint. Computer plays the side
+  at the top of the board; human clicks are ignored while it thinks.
 - Git: commits authored only by the owner; no AI co-author lines (see AGENTS.md → Git & GitHub).
 
 ## Open questions for the owner
